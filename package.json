@@ -25,7 +25,8 @@
     "db:migrate": "npm run db:migrate -w backend",
     "db:studio": "npm run db:studio -w backend",
     "db:seed": "npm run db:seed -w backend",
-    "db:check": "npm run db:check -w backend"
+    "db:check": "npm run db:check -w backend",
+    "domains": "npm run domains -w backend --"
   },
   "keywords": [
     "domain",

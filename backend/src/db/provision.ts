@@ -61,6 +61,40 @@ export const REGISTRAR_ACCOUNT_SPECS: RegistrarAccountSpec[] = [
   },
 ];
 
+/**
+ * Further IONOS accounts, one per `IONOS_API_KEY_<NAME>` variable.
+ *
+ * An IONOS API key only ever sees the account it was created in, so a second
+ * IONOS account needs a second key — and therefore a second row. The suffix
+ * names the account: `IONOS_API_KEY_PRAXIS` becomes "IONOS (praxis)", with an
+ * optional `IONOS_TENANT_ID_PRAXIS`. The plain `IONOS_API_KEY` stays the
+ * primary account, so existing deployments keep their row and its domains.
+ *
+ * Discovered from the environment rather than declared, because the only thing
+ * that distinguishes these accounts is that someone set the variable — there is
+ * nothing to report as "missing" for an account nobody has named.
+ */
+const EXTRA_IONOS_KEY = /^IONOS_API_KEY_([A-Z0-9][A-Z0-9_]*)$/;
+
+export function extraIonosAccountSpecs(source: NodeJS.ProcessEnv = process.env): RegistrarAccountSpec[] {
+  return Object.keys(source)
+    .map((name) => ({ name, suffix: EXTRA_IONOS_KEY.exec(name)?.[1] }))
+    .filter((entry): entry is { name: string; suffix: string } => Boolean(entry.suffix && source[entry.name]?.trim()))
+    .sort((a, b) => a.suffix.localeCompare(b.suffix))
+    .map(({ name, suffix }) => ({
+      kind: 'ionos' as const,
+      label: `IONOS (${suffix.toLowerCase().replace(/_/g, ' ')})`,
+      credentialRef: name,
+      requiredEnv: [name],
+      tenantId: () => trimmed(`IONOS_TENANT_ID_${suffix}`),
+    }));
+}
+
+/** Every account this environment describes: the fixed specs, then any extras. */
+export function registrarAccountSpecs(): RegistrarAccountSpec[] {
+  return [...REGISTRAR_ACCOUNT_SPECS, ...extraIonosAccountSpecs()];
+}
+
 function trimmed(name: string): string | null {
   const value = process.env[name]?.trim();
   return value ? value : null;
@@ -77,7 +111,7 @@ function missingEnvFor(spec: RegistrarAccountSpec): string[] {
  * report about — which is exactly the state that used to render silence.
  */
 export function describeExpectedRegistrars(): ExpectedRegistrarDTO[] {
-  return REGISTRAR_ACCOUNT_SPECS.map((spec) => {
+  return registrarAccountSpecs().map((spec) => {
     const missingEnv = missingEnvFor(spec);
     return {
       kind: spec.kind,
@@ -124,7 +158,7 @@ export async function provisionRegistrarAccounts(
   const wanted: RegistrarAccountSpec[] = [];
   const skipped: ProvisionSummary['skipped'] = [];
 
-  for (const spec of REGISTRAR_ACCOUNT_SPECS) {
+  for (const spec of registrarAccountSpecs()) {
     const missingEnv = missingEnvFor(spec);
     if (missingEnv.length === 0 || (spec.alsoWhenMock && mockMode)) wanted.push(spec);
     else skipped.push({ kind: spec.kind, label: spec.label, missingEnv });

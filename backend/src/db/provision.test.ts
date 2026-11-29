@@ -4,6 +4,7 @@ import { createDb, createPool } from './client.js';
 import {
   describeExpectedRegistrars,
   ensureRegistrarAccounts,
+  extraIonosAccountSpecs,
   PROVISION_RETRY_COOLDOWN_MS,
   provisionRegistrarAccounts,
   resetProvisioningCache,
@@ -46,6 +47,11 @@ function clearCredentials() {
   vi.stubEnv('IONOS_TENANT_ID', '');
   vi.stubEnv('GODADDY_API_KEY', '');
   vi.stubEnv('GODADDY_API_SECRET', '');
+  // Extra IONOS accounts are discovered from whatever is in the environment,
+  // so a developer's own `.env.local` must not leak rows into these cases.
+  for (const name of Object.keys(process.env)) {
+    if (name.startsWith('IONOS_API_KEY_')) vi.stubEnv(name, '');
+  }
 }
 
 async function accountRows() {
@@ -200,5 +206,45 @@ describe('ensureRegistrarAccounts', () => {
       vi.restoreAllMocks();
       await pool.end();
     }
+  });
+});
+
+describe('extra IONOS accounts', () => {
+  it('names each account after its IONOS_API_KEY_<NAME> suffix, ignoring empty keys', () => {
+    const specs = extraIonosAccountSpecs({
+      IONOS_API_KEY: 'primary',
+      IONOS_API_KEY_VET_PAL: 'k2',
+      IONOS_API_KEY_PRAXIS: 'k1',
+      IONOS_API_KEY_EMPTY: '  ',
+      IONOS_API_KEY_: 'no-suffix',
+    });
+
+    expect(specs.map((spec) => [spec.label, spec.credentialRef])).toEqual([
+      ['IONOS (praxis)', 'IONOS_API_KEY_PRAXIS'],
+      ['IONOS (vet pal)', 'IONOS_API_KEY_VET_PAL'],
+    ]);
+  });
+
+  it('provisions one row per key, each with its own tenant and credential', async () => {
+    clearCredentials();
+    vi.stubEnv('IONOS_API_KEY', 'primary');
+    vi.stubEnv('IONOS_API_KEY_PRAXIS', 'second');
+    vi.stubEnv('IONOS_TENANT_ID_PRAXIS', 'tenant-2');
+
+    const summary = await provisionRegistrarAccounts(harness.db, { mockMode: false });
+
+    expect(summary.created).toEqual([
+      { kind: 'ionos', label: 'IONOS' },
+      { kind: 'ionos', label: 'IONOS (praxis)' },
+    ]);
+    const rows = (await accountRows()).sort((a, b) => a.label.localeCompare(b.label));
+    expect(rows.map((row) => [row.label, row.credentialRef, row.tenantId])).toEqual([
+      ['IONOS', 'IONOS_API_KEY', null],
+      ['IONOS (praxis)', 'IONOS_API_KEY_PRAXIS', 'tenant-2'],
+    ]);
+    expect(describeExpectedRegistrars().find((entry) => entry.label === 'IONOS (praxis)')).toMatchObject({
+      configured: true,
+      requiredEnv: ['IONOS_API_KEY_PRAXIS'],
+    });
   });
 });

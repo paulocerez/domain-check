@@ -279,7 +279,7 @@ function AccountsPanel() {
           */}
           {accounts.data?.rows.length === 0
             ? accounts.data.expected.map((entry) => (
-                <div key={entry.kind} className="px-4 py-3">
+                <div key={entry.label} className="px-4 py-3">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-[13px] font-medium text-primary">{entry.label}</span>
                     <Badge variant="outline">{entry.kind}</Badge>

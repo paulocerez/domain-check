@@ -153,6 +153,14 @@ empty and a "Sync now" that 500s.
 4. Run a **Quick** sync first — one cheap pass that proves pagination and auth —
    and check the domain count against the IONOS console. Then run a full sync.
 
+**More than one IONOS account.** A key only sees the account it was created in,
+so each further account needs its own key, under a name of your choosing:
+`IONOS_API_KEY_PRAXIS=…` (plus `IONOS_TENANT_ID_PRAXIS` if that account needs
+a tenant). Every `IONOS_API_KEY_<NAME>` becomes its own account, labelled
+"IONOS (praxis)", with its own sync history and domains. The plain
+`IONOS_API_KEY` stays the primary account. On Vercel, add the variable and
+redeploy; the row is created on the next cold start.
+
 ### Going live against GoDaddy
 
 1. Create a key pair at <https://developer.godaddy.com/keys>. GoDaddy issues a
@@ -217,6 +225,26 @@ Two things to know before you start:
 > tunnel or VPN, or put a reverse proxy with basic-auth in front. API keys are
 > read from environment variables, never stored in the database, and no endpoint
 > returns anything matching `/key|secret|token|password/i`.
+
+### Listing domains from the command line
+
+`npm run domains` asks the registrars directly for every domain you hold — no
+server, no database, so it works while the deployment is paused or the app is
+not running. It uses the same adapters a sync does, with the credentials in
+`.env` / `.env.local`:
+
+```bash
+vercel env pull .env.local          # real keys, even from a paused project
+npm run domains                     # table, soonest expiry first
+npm run domains -- --json           # or --csv > domains.csv
+npm run domains -- --registrar ionos --details
+```
+
+`--details` fetches each domain's detail record, which is what gives IONOS
+domains an authoritative expiry and auto-renew flag (its list endpoint has
+neither). With `MOCK_REGISTRAR=1` it refuses rather than printing the fixtures,
+unless you pass `--mock`. Output goes to stdout and diagnostics to stderr; the
+exit code is 1 if any registrar, or any detail fetch, failed.
 
 ## Deploying
 
@@ -452,6 +480,7 @@ offending row) ever reach the client; both are in the log instead.
 | `npm test` | vitest — unit plus integration against `TEST_DATABASE_URL` |
 | `npm run typecheck` | all three packages |
 | `npm run db:up` / `db:migrate` / `db:seed` / `db:studio` / `db:generate` | |
+| `npm run domains` | list every domain live from the registrars (`-- --json`, `--csv`, `--details`) |
 
 ## Testing
 
